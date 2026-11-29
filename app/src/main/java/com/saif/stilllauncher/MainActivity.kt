@@ -2,6 +2,7 @@ package com.saif.stilllauncher
 
 import android.app.Activity
 import android.content.Intent
+import android.content.ComponentName
 import android.content.pm.ResolveInfo
 import android.graphics.Color
 import android.graphics.Typeface
@@ -56,10 +57,12 @@ class MainActivity : Activity() {
             MotionEvent.ACTION_UP -> {
                 val dx = event.rawX - downX
                 val dy = event.rawY - downY
-                if (kotlin.math.abs(dx) > dp(90) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.35f) {
-                    if (dx < 0 && !drawerVisible && !hiddenScreen) { showDrawer(); return true }
-                    if (dx > 0 && drawerVisible) { showHome(); return true }
-                }
+                val horizontal = kotlin.math.abs(dx) > dp(90) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.35f
+                val vertical = kotlin.math.abs(dy) > dp(90) && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.25f
+                if (horizontal && dx < 0 && !drawerVisible && !hiddenScreen) { showDrawer(); return true }
+                if (horizontal && dx > 0 && drawerVisible) { showHome(); return true }
+                if (vertical && dy < 0 && !drawerVisible && !hiddenScreen) { showDrawer(); return true }
+                if (vertical && dy > 0 && drawerVisible) { showHome(); return true }
             }
         }
         return super.dispatchTouchEvent(event)
@@ -86,7 +89,16 @@ class MainActivity : Activity() {
     }
 
     private fun launch(info: ResolveInfo) {
-        packageManager.getLaunchIntentForPackage(info.activityInfo.packageName)?.let { startActivity(it) }
+        val launchIntent = Intent(Intent.ACTION_MAIN).apply {
+            component = ComponentName(info.activityInfo.packageName, info.activityInfo.name)
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(launchIntent)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Unable to open this app", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun name(info: ResolveInfo) = info.loadLabel(packageManager).toString()
@@ -246,8 +258,8 @@ class MainActivity : Activity() {
     private fun loadApps() {
         val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
         allApps = packageManager.queryIntentActivities(intent, 0)
-            .filter { it.activityInfo.packageName != packageName }
-            .distinctBy { it.activityInfo.packageName }
+            .filter { it.activityInfo.packageName != packageName && it.activityInfo.enabled }
+            .distinctBy { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
             .sortedBy { name(it).lowercase(Locale.getDefault()) }
     }
 
@@ -258,6 +270,12 @@ class MainActivity : Activity() {
         filteredApps = allApps.filter {
             !hidden.contains(it.activityInfo.packageName) && name(it).contains(query, true)
         }.sortedBy { name(it).lowercase(Locale.getDefault()) }
+        if (filteredApps.isEmpty()) {
+            appList.addView(label(if (allApps.isEmpty()) "No launchable apps found" else "No matching apps", 15f, grey).apply {
+                setPadding(dp(2), dp(12), dp(2), dp(12))
+            })
+            return
+        }
         val favorites = savedSet("favorites")
         filteredApps.forEach { info ->
             val appName = name(info)
