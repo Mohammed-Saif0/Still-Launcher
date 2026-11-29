@@ -9,11 +9,13 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.content.Context
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import android.text.Editable
 import android.text.TextWatcher
 import java.text.SimpleDateFormat
@@ -23,16 +25,21 @@ import java.util.Locale
 class MainActivity : Activity() {
     private val black = Color.BLACK
     private val white = Color.WHITE
-    private val grey = Color.rgb(145, 145, 145)
+    private val grey = Color.rgb(150, 150, 150)
+    private val prefs by lazy { getSharedPreferences("still_launcher", MODE_PRIVATE) }
     private lateinit var root: LinearLayout
     private lateinit var search: EditText
     private lateinit var appList: LinearLayout
     private lateinit var scroll: ScrollView
     private var allApps: List<ResolveInfo> = emptyList()
+    private var filteredApps: List<ResolveInfo> = emptyList()
     private var downX = 0f
     private var downY = 0f
-    private var filteredApps: List<ResolveInfo> = emptyList()
     private var drawerVisible = false
+    private var hiddenScreen = false
+
+    private fun savedSet(key: String): MutableSet<String> =
+        prefs.getStringSet(key, emptySet()).orEmpty().toMutableSet()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,22 +52,13 @@ class MainActivity : Activity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                downX = event.rawX
-                downY = event.rawY
-            }
+            MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY }
             MotionEvent.ACTION_UP -> {
                 val dx = event.rawX - downX
                 val dy = event.rawY - downY
                 if (kotlin.math.abs(dx) > dp(90) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.35f) {
-                    if (dx < 0 && !drawerVisible) {
-                        showDrawer()
-                        return true
-                    }
-                    if (dx > 0 && drawerVisible) {
-                        showHome()
-                        return true
-                    }
+                    if (dx < 0 && !drawerVisible && !hiddenScreen) { showDrawer(); return true }
+                    if (dx > 0 && drawerVisible) { showHome(); return true }
                 }
             }
         }
@@ -73,43 +71,82 @@ class MainActivity : Activity() {
         setPadding(dp(22), dp(28), dp(18), dp(18))
     }
 
+    private fun label(value: String, size: Float = 16f, color: Int = white): TextView =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+    private fun addDivider(parent: LinearLayout) {
+        parent.addView(View(this).apply { setBackgroundColor(Color.rgb(80, 80, 80)) },
+            LinearLayout.LayoutParams(-1, dp(1)))
+    }
+
+    private fun launch(info: ResolveInfo) {
+        packageManager.getLaunchIntentForPackage(info.activityInfo.packageName)?.let { startActivity(it) }
+    }
+
+    private fun name(info: ResolveInfo) = info.loadLabel(packageManager).toString()
+
     private fun showHome() {
         drawerVisible = false
+        hiddenScreen = false
         root = baseLayout()
-        val center = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-        }
-        center.addView(TextView(this).apply {
-            text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-            textSize = 56f
-            setTextColor(white)
+        val date = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())
+        val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        root.addView(label(time, 48f).apply {
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(2))
         })
-        center.addView(TextView(this).apply {
-            text = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())
-            textSize = 14f
-            setTextColor(grey)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
-        })
-        root.addView(center, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(TextView(this).apply {
-            text = "SWIPE LEFT TO OPEN APPS"
-            textSize = 10f
+        root.addView(label(date, 13f, grey))
+        root.addView(label("FAVORITES", 11f, grey).apply {
             letterSpacing = .16f
-            setTextColor(grey)
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(18))
+            setPadding(0, dp(34), 0, dp(10))
+        })
+        val favorites = savedSet("favorites")
+        val favoriteApps = allApps.filter { favorites.contains(it.activityInfo.packageName) }
+            .sortedBy { name(it).lowercase(Locale.getDefault()) }
+        val favScroll = ScrollView(this)
+        val favList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        favoriteApps.forEach { info ->
+            val row = label(name(info), 20f).apply {
+                setPadding(dp(2), dp(8), dp(2), dp(8))
+                setOnClickListener { launch(info) }
+                setOnLongClickListener {
+                    favorites.remove(info.activityInfo.packageName)
+                    prefs.edit().putStringSet("favorites", favorites).apply()
+                    showHome()
+                    true
+                }
+            }
+            favList.addView(row, LinearLayout.LayoutParams(-1, dp(46)))
+        }
+        if (favoriteApps.isEmpty()) {
+            favList.addView(label("Add apps from the app list", 15f, grey).apply {
+                setPadding(dp(2), dp(8), 0, dp(8))
+            })
+        }
+        favScroll.addView(favList)
+        root.addView(favScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        addDivider(root)
+        root.addView(label("ALL APPS     →", 14f).apply {
+            setPadding(0, dp(16), 0, dp(14))
+            setOnClickListener { showDrawer() }
+        })
+        root.addView(label("SETTINGS", 12f, grey).apply {
+            setPadding(0, dp(12), 0, dp(10))
+            setOnClickListener { showSettings() }
         })
         setContentView(root)
     }
 
     private fun showDrawer() {
         drawerVisible = true
+        hiddenScreen = false
         root = baseLayout()
-
         search = EditText(this).apply {
             hint = "Search apps"
             textSize = 14f
@@ -120,22 +157,19 @@ class MainActivity : Activity() {
             setPadding(0, dp(7), 0, dp(8))
         }
         root.addView(search, LinearLayout.LayoutParams(-1, dp(42)))
-        val divider = View(this).apply { setBackgroundColor(Color.rgb(95, 95, 95)) }
-        root.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
-
+        addDivider(root)
         val content = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        scroll = ScrollView(this).apply { isFillViewport = false }
+        scroll = ScrollView(this)
         appList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(12), dp(4), dp(12))
         }
         scroll.addView(appList)
         content.addView(scroll, LinearLayout.LayoutParams(0, 0, 1f).apply { height = 0; weight = 1f })
-
         val alphabet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(5), 0, 0, 0)
+            setPadding(dp(4), 0, 0, 0)
         }
         ('A'..'Z').forEach { letter ->
             alphabet.addView(TextView(this).apply {
@@ -144,10 +178,13 @@ class MainActivity : Activity() {
                 setTextColor(grey)
                 gravity = Gravity.CENTER
                 setOnClickListener { scrollToLetter(letter) }
-            }, LinearLayout.LayoutParams(dp(15), 0, 1f))
+            }, LinearLayout.LayoutParams(dp(16), 0, 1f))
         }
-        content.addView(alphabet, LinearLayout.LayoutParams(dp(18), -1))
+        content.addView(alphabet, LinearLayout.LayoutParams(dp(20), -1))
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(label("Long-press an app to add or remove it from Favorites", 10f, grey).apply {
+            setPadding(0, dp(8), 0, 0)
+        })
         setContentView(root)
         renderApps("")
         search.addTextChangedListener(object : TextWatcher {
@@ -157,41 +194,90 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun showSettings() {
+        drawerVisible = false
+        hiddenScreen = true
+        root = baseLayout()
+        root.addView(label("SETTINGS", 24f).apply {
+            setPadding(0, 0, 0, dp(24))
+        })
+        root.addView(label("Hidden apps", 18f).apply {
+            setPadding(0, dp(12), 0, dp(12))
+            setOnClickListener { showHiddenApps() }
+        })
+        addDivider(root)
+        root.addView(label("Back", 14f, grey).apply {
+            setPadding(0, dp(20), 0, 0)
+            setOnClickListener { showHome() }
+        })
+        setContentView(root)
+    }
+
+    private fun showHiddenApps() {
+        drawerVisible = false
+        hiddenScreen = true
+        root = baseLayout()
+        root.addView(label("HIDDEN APPS", 22f).apply { setPadding(0, 0, 0, dp(16)) })
+        val hidden = savedSet("hidden")
+        val list = ScrollView(this)
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        allApps.forEach { info ->
+            val isHidden = hidden.contains(info.activityInfo.packageName)
+            rows.addView(label((if (isHidden) "＋  " else "−  ") + name(info), 16f).apply {
+                setPadding(dp(2), dp(9), dp(2), dp(9))
+                setOnClickListener {
+                    if (isHidden) hidden.remove(info.activityInfo.packageName)
+                    else hidden.add(info.activityInfo.packageName)
+                    prefs.edit().putStringSet("hidden", hidden).apply()
+                    showHiddenApps()
+                }
+            }, LinearLayout.LayoutParams(-1, dp(44)))
+        }
+        list.addView(rows)
+        root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(label("BACK", 13f, grey).apply {
+            setPadding(0, dp(16), 0, 0)
+            setOnClickListener { showSettings() }
+        })
+        setContentView(root)
+    }
+
     @Suppress("DEPRECATION")
     private fun loadApps() {
         val intent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
         allApps = packageManager.queryIntentActivities(intent, 0)
             .filter { it.activityInfo.packageName != packageName }
             .distinctBy { it.activityInfo.packageName }
-            .sortedBy { it.loadLabel(packageManager).toString().lowercase(Locale.getDefault()) }
+            .sortedBy { name(it).lowercase(Locale.getDefault()) }
     }
 
     private fun renderApps(query: String) {
         if (!::appList.isInitialized) return
         appList.removeAllViews()
-        filteredApps = allApps.filter { it.loadLabel(packageManager).toString().contains(query, true) }
-            .sortedBy { it.loadLabel(packageManager).toString().lowercase(Locale.getDefault()) }
+        val hidden = savedSet("hidden")
+        filteredApps = allApps.filter {
+            !hidden.contains(it.activityInfo.packageName) && name(it).contains(query, true)
+        }.sortedBy { name(it).lowercase(Locale.getDefault()) }
+        val favorites = savedSet("favorites")
         filteredApps.forEach { info ->
-                val name = info.loadLabel(packageManager).toString()
-                val row = TextView(this).apply {
-                    text = name
-                    textSize = 18f
-                    setTextColor(white)
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(2), dp(8), dp(2), dp(8))
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener {
-                        packageManager.getLaunchIntentForPackage(info.activityInfo.packageName)?.let { startActivity(it) }
-                    }
-                }
-                appList.addView(row, LinearLayout.LayoutParams(-1, dp(45)))
+            val appName = name(info)
+            val row = label((if (favorites.contains(info.activityInfo.packageName)) "•  " else "") + appName, 18f)
+            row.setPadding(dp(2), dp(8), dp(2), dp(8))
+            row.setOnClickListener { launch(info) }
+            row.setOnLongClickListener {
+                if (!favorites.add(info.activityInfo.packageName)) favorites.remove(info.activityInfo.packageName)
+                prefs.edit().putStringSet("favorites", favorites).apply()
+                renderApps(search.text.toString())
+                Toast.makeText(this, if (favorites.contains(info.activityInfo.packageName)) "Added to Favorites" else "Removed from Favorites", Toast.LENGTH_SHORT).show()
+                true
             }
+            appList.addView(row, LinearLayout.LayoutParams(-1, dp(45)))
+        }
     }
 
     private fun scrollToLetter(letter: Char) {
         val target = filteredApps.indexOfFirst {
-            it.loadLabel(packageManager).toString().firstOrNull()?.uppercaseChar() == letter
+            name(it).firstOrNull()?.uppercaseChar() == letter
         }
         if (target >= 0 && appList.childCount > target) scroll.smoothScrollTo(0, appList.getChildAt(target).top)
     }
