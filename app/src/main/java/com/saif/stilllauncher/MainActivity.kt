@@ -31,6 +31,8 @@ class MainActivity : Activity() {
     private var allApps: List<ResolveInfo> = emptyList()
     private var downX = 0f
     private var downY = 0f
+    private var filteredApps: List<ResolveInfo> = emptyList()
+    private var drawerVisible = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,27 +43,38 @@ class MainActivity : Activity() {
         showHome()
     }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.rawX
+                downY = event.rawY
+            }
+            MotionEvent.ACTION_UP -> {
+                val dx = event.rawX - downX
+                val dy = event.rawY - downY
+                if (kotlin.math.abs(dx) > dp(90) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.35f) {
+                    if (dx < 0 && !drawerVisible) {
+                        showDrawer()
+                        return true
+                    }
+                    if (dx > 0 && drawerVisible) {
+                        showHome()
+                        return true
+                    }
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     private fun baseLayout(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(black)
         setPadding(dp(22), dp(28), dp(18), dp(18))
-        setOnTouchListener { _, event ->
-            when (event.action) {
-                MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; true }
-                MotionEvent.ACTION_UP -> {
-                    val dx = event.x - downX
-                    val dy = event.y - downY
-                    if (kotlin.math.abs(dx) > dp(70) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.25f) {
-                        if (dx < 0) showDrawer() else showHome()
-                    }
-                    true
-                }
-                else -> true
-            }
-        }
     }
 
     private fun showHome() {
+        drawerVisible = false
         root = baseLayout()
         val center = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -94,8 +107,8 @@ class MainActivity : Activity() {
     }
 
     private fun showDrawer() {
+        drawerVisible = true
         root = baseLayout()
-        root.setOnTouchListener(null)
 
         search = EditText(this).apply {
             hint = "Search apps"
@@ -156,9 +169,9 @@ class MainActivity : Activity() {
     private fun renderApps(query: String) {
         if (!::appList.isInitialized) return
         appList.removeAllViews()
-        allApps.filter { it.loadLabel(packageManager).toString().contains(query, true) }
+        filteredApps = allApps.filter { it.loadLabel(packageManager).toString().contains(query, true) }
             .sortedBy { it.loadLabel(packageManager).toString().lowercase(Locale.getDefault()) }
-            .forEach { info ->
+        filteredApps.forEach { info ->
                 val name = info.loadLabel(packageManager).toString()
                 val row = TextView(this).apply {
                     text = name
@@ -177,7 +190,7 @@ class MainActivity : Activity() {
     }
 
     private fun scrollToLetter(letter: Char) {
-        val target = allApps.indexOfFirst {
+        val target = filteredApps.indexOfFirst {
             it.loadLabel(packageManager).toString().firstOrNull()?.uppercaseChar() == letter
         }
         if (target >= 0 && appList.childCount > target) scroll.smoothScrollTo(0, appList.getChildAt(target).top)
