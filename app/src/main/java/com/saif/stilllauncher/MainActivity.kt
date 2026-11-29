@@ -51,6 +51,18 @@ class MainActivity : Activity() {
         showHome()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN) showHome()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        loadApps()
+        if (::appList.isInitialized && drawerVisible) renderApps(search.text?.toString().orEmpty())
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY }
