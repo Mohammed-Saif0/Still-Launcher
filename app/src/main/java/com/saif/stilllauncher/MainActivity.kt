@@ -62,7 +62,7 @@ class MainActivity : Activity() {
             textSize = 14f; setTextColor(muted); setPadding(0, 0, 0, dp(22))
         })
         search = EditText(this).apply {
-            hint = "Search apps"; textSize = 15f; singleLine = true
+            hint = "Search apps"; textSize = 15f; setSingleLine(true)
             setTextColor(ink); setHintTextColor(muted)
             background = rounded(Color.WHITE, 18)
             setPadding(dp(16), dp(12), dp(16), dp(12))
